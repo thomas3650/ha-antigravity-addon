@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.4](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.3...v0.2.4) (2026-12-01)
+
+
+### Bug Fixes
+
+* log sanitized stderr on failed runs and seed full managed permissions ([#9](https://github.com/thomas3650/ha-antigravity-addon/issues/9)) ([5c1051d](https://github.com/thomas3650/ha-antigravity-addon/commit/5c1051d95cc56751f09075733d7aea55d1555159))
+
 ## [0.2.3](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.2...v0.2.3) (2026-11-24)
 
 
