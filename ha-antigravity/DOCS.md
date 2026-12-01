@@ -100,9 +100,10 @@ Send a JSON string (or object) to the add-on's standard input:
   `.gemini/config/projects`, `/data/handover`, `/data/results`, `/data/jobs`)
   are owned by `antigravity`.
 - Root installs `.agents/managed-settings.json` to `/etc/ha-antigravity/settings.json`
-  (passed via `--settings` to every `agy` run) and seeds its `permissions.deny`
-  and `toolPermission` baseline into `~/.gemini/antigravity-cli/settings.json`
-  without reading user files as root.
+  (passed via `--settings` to every `agy` run) and seeds its `permissions`
+  (`deny`, `ask`, `allow`), `allowNonWorkspaceAccess`, and `toolPermission`
+  baseline into `~/.gemini/antigravity-cli/settings.json` without reading user
+  files as root.
 - Handover and writable data folders are cleaned of instruction/config files
   (`AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, `CLAUDE.local.md`, `.agents`,
   `.agent`, `_agents`, `_agent`, `.claude`, `hooks.json`, `mcp_config.json`,
