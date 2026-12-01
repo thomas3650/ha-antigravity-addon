@@ -141,3 +141,67 @@ EOF
   run agy_once house-check 30 12 "$BATS_TEST_TMPDIR/p.txt" "$out" FAKE_MODE=timeout
   [ "$status" -eq 124 ]
 }
+
+@test "agy_once logs sanitized stderr or result.error on failure without leaking normal stdout" {
+  load_lib log options env
+  mkdir -p "$HC_WORKSPACE"
+  export HC_LIMIT_BIN="$BATS_TEST_DIRNAME/../ha-antigravity/rootfs/usr/local/bin/ha-antigravity-limit"
+  export HC_AGY_BIN="$BATS_TEST_TMPDIR/fake-agy-err"
+  cat > "$HC_AGY_BIN" <<'EOF'
+#!/usr/bin/env bash
+cat >/dev/null
+case "${FAKE_MODE:-ok}" in
+  ok)
+    printf '{"event":"result","result":{"status":"SUCCESS","response":"private stdout"}}\n'
+    echo "harmless warning" >&2
+    exit 0
+    ;;
+  stderr_fail)
+    echo "private stdout that must not be logged"
+    printf 'error: authentication required\nplease run agy login\n' >&2
+    exit 1
+    ;;
+  json_err)
+    printf '{"event":"result","result":{"status":"ERROR","error":"invalid model selection: unknown-model"}}\n'
+    echo "secondary stderr" >&2
+    exit 1
+    ;;
+  silent_fail)
+    exit 2
+    ;;
+esac
+EOF
+  chmod +x "$HC_AGY_BIN"
+  printf 'prompt' > "$BATS_TEST_TMPDIR/p.txt"
+  out="$BATS_TEST_TMPDIR/out.log"
+
+  # Success logs nothing to Supervisor stderr, and appends stderr to out
+  : > "$out"
+  run --separate-stderr agy_once morning-briefing 30 12 "$BATS_TEST_TMPDIR/p.txt" "$out" FAKE_MODE=ok
+  [ "$status" -eq 0 ]
+  [ -z "$stderr" ]
+  grep -q 'harmless warning' "$out"
+
+  # Failure with stderr logs exit status and stderr summary, not stdout
+  : > "$out"
+  run --separate-stderr agy_once morning-briefing 30 12 "$BATS_TEST_TMPDIR/p.txt" "$out" FAKE_MODE=stderr_fail
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"agy: morning-briefing exited with status 1: error: authentication required | please run agy login"* ]]
+  [[ "$stderr" != *"private stdout"* ]]
+  grep -q 'authentication required' "$out"
+
+  # Failure with structured result.error prefers result.error
+  : > "$out"
+  run --separate-stderr agy_once firefly-sorter 30 12 "$BATS_TEST_TMPDIR/p.txt" "$out" FAKE_MODE=json_err
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"agy: firefly-sorter exited with status 1: invalid model selection: unknown-model"* ]]
+
+  # Failure with no stderr or result.error logs "(no stderr)"
+  : > "$out"
+  run --separate-stderr agy_once firefly-sorter 30 12 "$BATS_TEST_TMPDIR/p.txt" "$out" FAKE_MODE=silent_fail
+  [ "$status" -eq 2 ]
+  [[ "$stderr" == *"agy: firefly-sorter exited with status 2 (no stderr)"* ]]
+
+  # Temp stderr files are cleaned up
+  [ -z "$(find "$HC_STATE" -name 'agy-err-*' 2>/dev/null)" ]
+}

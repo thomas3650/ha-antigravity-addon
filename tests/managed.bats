@@ -19,14 +19,37 @@ managed_setup() {
   [ "$(jq -r '.permissions.deny[0]' "$CLI_SETTINGS")" = "command(*)" ]
 }
 
-@test "seeding CLI settings preserves non-security preferences while enforcing deny rules" {
+@test "seeding CLI settings preserves non-security preferences while enforcing permissions and non-workspace access" {
   managed_setup
-  printf '{"colorScheme":"dark","permissions":{"deny":["old"]}}\n' > "$CLI_SETTINGS"
+  printf '{"colorScheme":"dark","permissions":{"deny":["old"],"allow":["stale"]}}\n' > "$CLI_SETTINGS"
+  printf '{"toolPermission":"request-review","allowNonWorkspaceAccess":true,"permissions":{"deny":["command(*)"],"ask":["mcp(ha/ha_call_event)"],"allow":["mcp(ha/*)","read_file(/data/jobs)"]}}\n' > "$SRC"
+  run install_managed_settings
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.colorScheme' "$CLI_SETTINGS")" = "dark" ]
+  [ "$(jq -r '.allowNonWorkspaceAccess' "$CLI_SETTINGS")" = "true" ]
+  [ "$(jq -r '.permissions.deny[0]' "$CLI_SETTINGS")" = "command(*)" ]
+  [ "$(jq -r '.permissions.ask[0]' "$CLI_SETTINGS")" = "mcp(ha/ha_call_event)" ]
+  [ "$(jq -r '.permissions.allow | join(",")' "$CLI_SETTINGS")" = "mcp(ha/*),read_file(/data/jobs)" ]
+}
+
+@test "seeding CLI settings recovers from non-object permissions and strips stale allow/ask/allowNonWorkspaceAccess" {
+  managed_setup
+  printf '{"colorScheme":"dark","allowNonWorkspaceAccess":true,"permissions":["bad"]}\n' > "$CLI_SETTINGS"
   printf '{"toolPermission":"request-review","permissions":{"deny":["command(*)"]}}\n' > "$SRC"
   run install_managed_settings
   [ "$status" -eq 0 ]
   [ "$(jq -r '.colorScheme' "$CLI_SETTINGS")" = "dark" ]
+  [ "$(jq -r 'has("allowNonWorkspaceAccess")' "$CLI_SETTINGS")" = "false" ]
   [ "$(jq -r '.permissions.deny[0]' "$CLI_SETTINGS")" = "command(*)" ]
+  [ "$(jq -r '.permissions | has("allow")' "$CLI_SETTINGS")" = "false" ]
+  [ "$(jq -r '.permissions | has("ask")' "$CLI_SETTINGS")" = "false" ]
+
+  # Stale allow/ask in a valid permissions object are cleared when omitted from managed settings
+  printf '{"permissions":{"deny":["old"],"allow":["injected"],"ask":["old-ask"]}}\n' > "$CLI_SETTINGS"
+  run install_managed_settings
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.permissions | has("allow")' "$CLI_SETTINGS")" = "false" ]
+  [ "$(jq -r '.permissions | has("ask")' "$CLI_SETTINGS")" = "false" ]
 }
 
 @test "nothing is installed when the working folder has no file" {

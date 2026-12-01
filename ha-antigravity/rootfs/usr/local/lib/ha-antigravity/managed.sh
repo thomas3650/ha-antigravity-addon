@@ -1,10 +1,11 @@
 # Managed settings: a file .agents/managed-settings.json in the working
 # folder becomes Antigravity CLI's session settings (--settings), which the
-# antigravity user cannot write. Its deny rules and toolPermission baseline
-# are also seeded into ~/.gemini/antigravity-cli/settings.json as defense in
-# depth. A file that is not exactly one JSON object never replaces a good one.
-# The last good copy is kept under /data, because /etc is new after every
-# image update.
+# antigravity user cannot write. Its permissions (deny, ask, allow),
+# allowNonWorkspaceAccess, and toolPermission baseline are also seeded into
+# ~/.gemini/antigravity-cli/settings.json so Remote Control sessions and
+# subagents inherit the same rules as defense in depth. A file that is not
+# exactly one JSON object never replaces a good one. The last good copy is
+# kept under /data, because /etc is new after every image update.
 
 _managed_source_ok() {
   local src="$1" real_dir real_ws
@@ -15,10 +16,10 @@ _managed_source_ok() {
   jq -es 'length == 1 and (.[0] | type == "object")' "$src" >/dev/null 2>&1
 }
 
-# Seeds baseline deny rules and toolPermission into the CLI's global
-# settings.json without ever reading user-writable files as root (prevents
-# symlink TOCTOU against root-only files like /data/options.json) and without
-# passing file contents on jq's command line.
+# Seeds baseline permissions (deny, ask, allow), allowNonWorkspaceAccess, and
+# toolPermission into the CLI's global settings.json without ever reading
+# user-writable files as root (prevents symlink TOCTOU against root-only files
+# like /data/options.json) and without passing file contents on jq's command line.
 _seed_cli_settings() {
   local managed="$1" target="$HC_HOME/.gemini/antigravity-cli/settings.json"
   local cur_tmp merged_tmp
@@ -50,7 +51,15 @@ _seed_cli_settings() {
     ($cur[0] // {})
     | .toolPermission = ($m[0].toolPermission // "request-review")
     | .enableTerminalSandbox = ($m[0].enableTerminalSandbox // false)
-    | .permissions = ((.permissions // {}) + {deny: ($m[0].permissions.deny // ["command(*)"])})
+    | (if ($m[0] | has("allowNonWorkspaceAccess")) then .allowNonWorkspaceAccess = $m[0].allowNonWorkspaceAccess else del(.allowNonWorkspaceAccess) end)
+    | .permissions = (
+        ((.permissions | if type == "object" then . else {} end) | del(.ask, .allow))
+        + {deny: ($m[0].permissions.deny // ["command(*)"])}
+        + (if ($m[0].permissions | type) == "object" and ($m[0].permissions | has("ask"))
+           then {ask: $m[0].permissions.ask} else {} end)
+        + (if ($m[0].permissions | type) == "object" and ($m[0].permissions | has("allow"))
+           then {allow: $m[0].permissions.allow} else {} end)
+      )
   ' > "$merged_tmp" 2>/dev/null; then
     if [[ "$(id -u)" == 0 ]] && declare -F as_antigravity >/dev/null 2>&1; then
       # shellcheck disable=SC2016

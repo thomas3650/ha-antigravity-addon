@@ -70,6 +70,21 @@ _agy_cleanup_conv() {
     "$HC_HOME/.gemini/antigravity-cli/conversations/$cid."* </dev/null >/dev/null 2>&1 || true
 }
 
+# Extracts a short, single-line diagnostic summary from a failed agy_once run
+# without exposing normal model output or tool results. Prefers structured
+# .result.error / .error from stream-json, falling back to stderr lines.
+_agy_error_summary() {
+  local err_file="$1" out_file="$2" msg=""
+  if [[ -s "$out_file" ]]; then
+    msg="$(jq -Rr 'fromjson? | objects | (.result.error.message? // .error.message? // .result.error // .error) | strings | select(length > 0)' "$out_file" 2>/dev/null | tail -n 1)" || msg=""
+  fi
+  if [[ -z "$msg" && -s "$err_file" ]]; then
+    msg="$(awk 'NF { a[n++] = $0 } END { s = (n > 3 ? n - 3 : 0); for (i = s; i < n; i++) printf "%s%s", (i > s ? " | " : ""), a[i] }' "$err_file" 2>/dev/null)" || msg=""
+  fi
+  [[ -n "$msg" ]] || return 0
+  printf '%s' "$msg" | tr '\r\n\t' '   ' | tr -cd '[:print:]' | sed 's/  */ /g; s/^ //; s/ $//' | head -c 300
+}
+
 # agy_once <agent> <seconds> <turns> <prompt-file> <out-file> [VAR=value...]
 # - runs agy once as the antigravity user, without a terminal, as the agent,
 # from the working folder, within the time limit and the turn limit
@@ -100,23 +115,38 @@ agy_once() {
   [[ -f "$HC_MANAGED_DIR/settings.json" ]] && extra_args+=(--settings "$HC_MANAGED_DIR/settings.json")
   [[ -n "$model" ]] && extra_args+=(--model "$model")
   local stream_in="$HC_STATE/agy-in-${agent}-${BASHPID:-$$}.jsonl"
+  local err_file="$HC_STATE/agy-err-${agent}-${BASHPID:-$$}.log"
   mkdir -p "$HC_STATE"
-  ( umask 077; jq -cn --rawfile content "$prompt" '{event:"user",message:{content:$content}}' > "$stream_in" )
+  ( umask 077
+    : > "$err_file"
+    jq -cn --rawfile content "$prompt" '{event:"user",message:{content:$content}}' > "$stream_in" )
   ( cd "$HC_WORKSPACE" && as_antigravity env \
       HA_AGY_UNATTENDED="$agent" \
       HA_AGY_MAX_TURNS="$turns" \
       HA_AGY_TURNS_MARK="$turns_mark" \
       "$@" \
       "$HC_LIMIT_BIN" "$seconds" "$HC_AGY_BIN" "${extra_args[@]}" \
-  ) <"$stream_in" >>"$out" 2>&1 &
+  ) <"$stream_in" >>"$out" 2>>"$err_file" &
   wait $! || rc=$?
   rm -f -- "$stream_in"
+  [[ -s "$err_file" ]] && cat "$err_file" >> "$out"
   _agy_cleanup_conv "$out"
   if [[ -f "$turns_mark" && ! -L "$turns_mark" ]]; then
     as_antigravity rm -f -- "$turns_mark" </dev/null >/dev/null 2>&1 || true
+    rm -f -- "$err_file"
     printf 'ha-antigravity: reached max turns (%s)\n' "$turns" >> "$out"
     return 1
   fi
+  if (( rc != 0 && rc != 3 && rc != 124 )) && declare -F log >/dev/null 2>&1; then
+    local summary
+    summary="$(_agy_error_summary "$err_file" "$out")"
+    if [[ -n "$summary" ]]; then
+      log "agy: $agent exited with status $rc: $summary"
+    else
+      log "agy: $agent exited with status $rc (no stderr)"
+    fi
+  fi
+  rm -f -- "$err_file"
   if (( rc == 3 )); then
     return 124
   fi
