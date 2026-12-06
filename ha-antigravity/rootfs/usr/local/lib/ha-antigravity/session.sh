@@ -2,9 +2,16 @@
 # antigravity user. A session is started fresh, unless the option chat_resume
 # is on: then it continues the last conversation (--continue), except when it
 # opens with a prompt or a clear had to become a restart.
+#
+# A new conversation always opens with a message: the given prompt, or else
+# HC_CHAT_OPENING. Antigravity CLI (1.5.15 to 1.5.25 at least) does not offer
+# call_mcp_tool in a conversation's first turn, so a first question that needs
+# an MCP server fails with "unknown tool"; from the second turn on it works.
+# The fixed opening takes that first turn, so the owner's first message works.
 
 HC_TMUX_SOCKET=ha
 HC_TMUX_SESSION=chat
+: "${HC_CHAT_OPENING:=A new conversation has started. Reply only: Ready.}"
 
 logged_in() {
   [[ -s "$HC_AUTH_FILE" ]] && return 0
@@ -47,6 +54,8 @@ chat_command() {
     argv+=(-i "$1")
   elif chat_resume_on && [[ -z "${HC_CHAT_FRESH:-}" && -z "${HC_RESUME_FAILED:-}" ]]; then
     argv+=(--continue)
+  else
+    argv+=(-i "$HC_CHAT_OPENING")
   fi
   printf '%s\n' "${argv[@]}"
 }
@@ -180,6 +189,7 @@ clear_chat() {
     return
   fi
   declare -F clean_handover >/dev/null && clean_handover
+  [[ -n "$prompt" ]] || prompt="$HC_CHAT_OPENING"
   if [[ -n "$prompt" ]]; then
     as_antigravity tmux -L "$HC_TMUX_SOCKET" set-buffer -b hc-opening -- "$prompt"
     as_antigravity tmux -L "$HC_TMUX_SOCKET" paste-buffer -p -d -b hc-opening -t "$HC_TMUX_SESSION"

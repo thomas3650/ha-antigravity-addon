@@ -34,6 +34,21 @@ load helpers
   [ "${lines[${#lines[@]}-1]}" = "Present today's summary" ]
 }
 
+@test "a new conversation without a prompt opens with the fixed opening, and a resumed one does not" {
+  load_lib options session
+  mkdir -p "$HC_WORKSPACE"
+  # The CLI offers call_mcp_tool only from a conversation's second turn, so
+  # the add-on takes the first one.
+  [ -n "$HC_CHAT_OPENING" ]
+  run chat_command
+  [ "${lines[${#lines[@]}-2]}" = "-i" ]
+  [ "${lines[${#lines[@]}-1]}" = "$HC_CHAT_OPENING" ]
+  set_options '{"chat_resume":true}'
+  run chat_command
+  [ "${lines[${#lines[@]}-1]}" = "--continue" ]
+  [[ "$output" != *"$HC_CHAT_OPENING"* ]]
+}
+
 @test "logged_in detects antigravity-oauth-token and fallback auth files" {
   load_lib options session
   [[ "$HC_AUTH_FILE" == */.gemini/antigravity-cli/antigravity-oauth-token ]]
@@ -179,6 +194,12 @@ load helpers
   [ "$status" -eq 0 ]
   grep -q -- "-l /clear" "$BATS_TEST_TMPDIR/keys"
   grep -q -- "set-buffer -b hc-opening -- Good morning" "$BATS_TEST_TMPDIR/keys"
+
+  # A clear without a prompt opens the new conversation with the fixed opening.
+  rm -f "$HC_SESSION_MARK"; : > "$BATS_TEST_TMPDIR/keys"
+  run clear_chat
+  [ "$status" -eq 0 ]
+  grep -q -- "set-buffer -b hc-opening -- $HC_CHAT_OPENING" "$BATS_TEST_TMPDIR/keys"
 
   # Unconfirmed clear falls back to restart_chat
   rm -f "$HC_SESSION_MARK"

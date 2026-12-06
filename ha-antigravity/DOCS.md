@@ -61,6 +61,8 @@ Send a JSON string (or object) to the add-on's standard input:
 - `"report"` or `"report YYYY-MM"` — runs `.agents/report` as `antigravity` and writes sanitized framed output to the add-on log.
 - `"memory"` — writes Markdown files from `/data/home/notes/` to the add-on log (framed and bounded).
 
+Every new conversation (a start, a restart or a clear) opens with a message: a job's opening prompt, or else the fixed `A new conversation has started. Reply only: Ready.` Antigravity CLI offers `call_mcp_tool` only from a conversation's second turn, so without it the first question that needs an MCP server fails with `unknown tool`. A resumed conversation (`chat_resume`) gets no opening.
+
 ## Events raised in Home Assistant
 
 - `ha_antigravity_outcome` (`command`, `outcome`, optional `agent` and `by`)
