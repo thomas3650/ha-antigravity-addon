@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.6](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.5...v0.2.6) (2026-12-06)
+
+
+### Bug Fixes
+
+* open every new conversation with a message so MCP tools work from the owner's first one ([#14](https://github.com/thomas3650/ha-antigravity-addon/issues/14)) ([a437067](https://github.com/thomas3650/ha-antigravity-addon/commit/a437067e9c5fa978f836a2df69df8cddaf9555dd))
+
 ## [0.2.5](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.4...v0.2.5) (2026-12-06)
 
 
