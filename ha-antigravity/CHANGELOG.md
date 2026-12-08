@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.6...v0.3.0) (2026-12-08)
+
+
+### Features
+
+* allow standard job-* agents in repo jobs ([#16](https://github.com/thomas3650/ha-antigravity-addon/issues/16)) ([d7b66db](https://github.com/thomas3650/ha-antigravity-addon/commit/d7b66db56bb037e24b83bf63d4430e18cd5037c5))
+
 ## [0.2.6](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.5...v0.2.6) (2026-12-06)
 
 
