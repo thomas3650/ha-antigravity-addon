@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "job-repo.schema.json",
   "title": "A job file from the repo",
-  "description": "A job from the repo: <name>.json in the working folder's jobs/, with its own agent. Fields as in job-fields.schema.json. The schedule is a time on a quarter hour and days only; there is no end, created or notify. The chat may write the file only with run_by jobs, with the repo's fields equal to those in place: the gate and the add-on check that, as they check what job-fields.schema.json lists.",
+  "description": "A job from the repo: <name>.json in the working folder's jobs/, with its own agent or one of the standard job agents (job-private, job-web, job-all; task is required for a standard job agent). Fields as in job-fields.schema.json. The schedule is a time on a quarter hour and days only; there is no end, created or notify. The chat may write the file only with run_by jobs, with the repo's fields equal to those in place: the gate and the add-on check that, as they check what job-fields.schema.json lists.",
   "type": "object",
   "additionalProperties": false,
   "required": ["agent", "schedule", "enabled"],
