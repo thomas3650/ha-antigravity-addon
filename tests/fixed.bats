@@ -390,3 +390,58 @@ repo_with() {
   [ "$(jq -r '.schedule.time' "$HC_JOBS/alpha-run.json")" = "23:45" ]
   [ "$(jq -r '.task' "$HC_JOBS/alpha-run.json")" = "Test." ]
 }
+
+@test "fixed_check accepts a standard job-* agent with task, rejects missing task or missing agent file" {
+  fixed_setup
+  touch "$HC_WORKSPACE/.agents/agents/job-private.md"
+  rm "$HC_WORKSPACE/.agents/agents/alpha-run.md"
+  repo_with '.agent = "job-private" | .run_by = "jobs" | .task = "Follow skill."'
+  run fixed_check alpha-run "$HC_WORKSPACE/jobs/alpha-run.json"
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.agent' <<<"$output")" = job-private ]
+  [ "$(jq -r '.task' <<<"$output")" = "Follow skill." ]
+  # Standard-agent repo job requires non-empty task.
+  copy_with 'del(.task)'
+  run fixed_check alpha-run "$COPY"
+  [ "$status" -eq 1 ]; [ "$output" = task ]
+  # Unrelated agent name is still refused.
+  copy_with '.agent = "beta-run"'
+  run fixed_check alpha-run "$COPY"
+  [ "$status" -eq 1 ]; [ "$output" = agent ]
+  # Missing standard agent file is refused.
+  rm "$HC_WORKSPACE/.agents/agents/job-private.md"
+  run fixed_check alpha-run "$HC_WORKSPACE/jobs/alpha-run.json"
+  [ "$status" -eq 1 ]; [ "$output" = agent ]
+}
+
+@test "fixed_place seeds task when migrating a run_by jobs file to a standard agent, and preserves chat task afterwards" {
+  fixed_setup
+  touch "$HC_WORKSPACE/.agents/agents/job-private.md"
+  repo_with '.run_by = "jobs" | del(.task)'
+  fixed_place
+  jq -c '.enabled = false | .schedule = {time: "22:30", days: ["sat"]}' "$HC_JOBS/alpha-run.json" > "$BATS_TEST_TMPDIR/x" \
+    && mv "$BATS_TEST_TMPDIR/x" "$HC_JOBS/alpha-run.json"
+  # Repo migrates alpha-run from custom agent (deleted) to job-private with a task.
+  rm "$HC_WORKSPACE/.agents/agents/alpha-run.md"
+  repo_with '.agent = "job-private" | .task = "Repo skill task."'
+  fixed_place
+  [ "$(jq -r '.agent' "$HC_JOBS/alpha-run.json")" = job-private ]
+  [ "$(jq -r '.task' "$HC_JOBS/alpha-run.json")" = "Repo skill task." ]
+  [ "$(jq -r '.enabled' "$HC_JOBS/alpha-run.json")" = false ]
+  [ "$(jq -r '.schedule.time' "$HC_JOBS/alpha-run.json")" = "22:30" ]
+  # Once placed as job-private, chat edits to task are preserved across sync.
+  jq -c '.task = "Repo skill task. Extra."' "$HC_JOBS/alpha-run.json" > "$BATS_TEST_TMPDIR/x" \
+    && mv "$BATS_TEST_TMPDIR/x" "$HC_JOBS/alpha-run.json"
+  repo_with '.task = "Repo v2."'
+  fixed_place
+  [ "$(jq -r '.task' "$HC_JOBS/alpha-run.json")" = "Repo skill task. Extra." ]
+}
+
+@test "fixed_marked succeeds for a standard-agent repo job when policy enables fixed_log" {
+  fixed_setup
+  mkdir -p "$HC_WORKSPACE/.agents"
+  printf '{"jobs":{"fixed_log":true}}\n' > "$HC_WORKSPACE/.agents/policy.json"
+  repo_with '.agent = "job-private" | .run_by = "jobs" | .task = "Follow skill."'
+  run fixed_marked alpha-run
+  [ "$status" -eq 0 ]
+}

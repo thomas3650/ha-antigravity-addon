@@ -59,11 +59,12 @@ fixed_list() {
 # _fixed_normal <name> <file> - prints the file in its normal form, or fails
 # and prints one word: shape, agent, task or schedule. It is the file's own
 # check (job-repo.schema.json), for the placed file and the working folder's
-# alike: agent, schedule (a time on a quarter hour, and days) and enabled;
-# optionally task, description, timeout and max_turns (within the add-on's
-# ceilings 3600 and 100), context, after and run_by. No end, created or
-# notify. In the normal form every field is there, null when the file has
-# none, and end is null.
+# alike: agent (either the job's own name or one of the three standard job
+# agents), schedule (a time on a quarter hour, and days) and enabled;
+# optionally task (required when agent is a standard job agent), description,
+# timeout and max_turns (within the add-on's ceilings 3600 and 100), context,
+# after and run_by. No end, created or notify. In the normal form every field
+# is there, null when the file has none, and end is null.
 _fixed_normal() {
   local name="$1" file="$2" out members
   # jq keeps the last of a key written twice, so the members of the object
@@ -76,6 +77,7 @@ _fixed_normal() {
   # shellcheck disable=SC2016  # jq's variables, not the shell's
   if out="$(jq -cen --arg name "$name" --argjson members "$members" '
     def all_days: ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
+    def standard_agent: IN("job-private", "job-web", "job-all");
     def whole($lo; $hi): type == "number" and (tojson | test("^[0-9]+$")) and . >= $lo and . <= $hi;
     def named($set): type == "array" and (unique | length) == length and (. - $set) == [];
     [inputs] | if length != 1 then error("shape") else .[0] end
@@ -93,7 +95,8 @@ _fixed_normal() {
     | if has("description") and ((.description | type) != "string" or (.description | length) == 0
                                  or (.description | length) > 500)
       then error("shape") else . end
-    | if .agent != $name then error("agent") else . end
+    | if .agent != $name and (.agent | standard_agent | not) then error("agent") else . end
+    | if (.agent | standard_agent) and (has("task") | not) then error("task") else . end
     | if has("task") and ((.task | type) != "string" or (.task | length) == 0 or (.task | length) > 4000)
       then error("task") else . end
     | .schedule |= (
@@ -129,15 +132,16 @@ _fixed_normal() {
 # context, after and run_by), as schedule, enabled and task are then the
 # chat's; otherwise every field but enabled.
 fixed_check() {
-  local name="$1" copy="$2" out repo keep
+  local name="$1" copy="$2" out repo keep agent
   if ! fixed_is "$name"; then
     echo shape
     return 1
   fi
   out="$(_fixed_normal "$name" "$copy")" || { echo "$out"; return 1; }
+  agent="$(jq -r '.agent' <<<"$out")"
   # The agent must exist as a file of its own, not a link: it is the run's
   # instructions.
-  if [[ ( ! -f "$HC_WORKSPACE/.agents/agents/$name/agent.md" || -L "$HC_WORKSPACE/.agents/agents/$name/agent.md" ) && ( ! -f "$HC_WORKSPACE/.agents/agents/$name.md" || -L "$HC_WORKSPACE/.agents/agents/$name.md" ) ]]; then
+  if [[ ( ! -f "$HC_WORKSPACE/.agents/agents/$agent/agent.md" || -L "$HC_WORKSPACE/.agents/agents/$agent/agent.md" ) && ( ! -f "$HC_WORKSPACE/.agents/agents/$agent.md" || -L "$HC_WORKSPACE/.agents/agents/$agent.md" ) ]]; then
     echo agent
     return 1
   fi
@@ -210,11 +214,18 @@ _fixed_place_one() {
     fi
   fi
   if (( mine )) && [[ -f "$copy" ]]; then
-    # The repo's fields, with the chat's three taken from the placed file;
-    # one the placed file lacks stays lacking.
+    # The repo's fields, with schedule and enabled from the placed file.
+    # Task is kept from the placed file only while the agent is unchanged and
+    # (for a standard job-* agent) the placed file has a non-empty task;
+    # otherwise the repo's task seeds it.
     ( umask 077; jq -c --slurpfile p "$copy" --argjson on "$enabled" '
-        . as $r | ($p[0] | with_entries(select(.key | IN("schedule", "task")))) as $k
-        | ($r | del(.schedule, .task)) + $k | .enabled = $on' "$repo" > "$new" ) 2>/dev/null || { rm -f -- "$copy" "$new"; return 1; }
+        . as $r | $p[0] as $placed
+        | ($r.agent | IN("job-private", "job-web", "job-all")) as $std
+        | (($placed.agent == $r.agent)
+           and (($std | not) or (($placed.task | type) == "string" and ($placed.task | length) > 0))) as $keep_task
+        | (if $keep_task then ["schedule", "task"] else ["schedule"] end) as $keep
+        | ($placed | with_entries(select(.key as $k | $keep | index($k)))) as $k
+        | ($r | del(.[$keep[]])) + $k | .enabled = $on' "$repo" > "$new" ) 2>/dev/null || { rm -f -- "$copy" "$new"; return 1; }
   elif ! ( umask 077; jq -c --argjson on "$enabled" '.enabled = $on' "$repo" > "$new" ) 2>/dev/null; then
     rm -f -- "$copy" "$new"
     return 1
@@ -295,11 +306,14 @@ fixed_place() {
   _fixed_locked _fixed_place
 }
 
-# fixed_for_agent <agent> - prints the fixed name whose file has the agent,
-# or fails. A fixed file is named after its agent, and the check holds it so.
+# fixed_for_agent <name> - prints the fixed name when the working folder holds
+# a valid repo job file for it (with agent equal to its own name or one of the
+# standard job agents).
 fixed_for_agent() {
+  local agent
   fixed_is "$1" || return 1
-  [[ "$(jq -r '.agent // empty' "$HC_WORKSPACE/jobs/$1.json" 2>/dev/null)" == "$1" ]] || return 1
+  agent="$(jq -r '.agent // empty' "$HC_WORKSPACE/jobs/$1.json" 2>/dev/null)"
+  [[ "$agent" == "$1" ]] || _job_is_standard_agent "$agent" || return 1
   printf '%s\n' "$1"
 }
 

@@ -471,3 +471,13 @@ public() { mkdir -p "$HC_JOB_PUBLIC"; printf '%s' "$2" > "$HC_JOB_PUBLIC/$1.json
   HA_AGY_UNATTENDED=job-web run call job_status '{"name":"kettle-price"}'
   [ "$status" -ne 0 ]; [ "$output" = "unattended: HA_AGY_UNATTENDED" ]
 }
+
+@test "job_list returns results/jobs/<name>.json for a standard-agent repo job" {
+  jq -nc '{agent: "job-private", run_by: "jobs", schedule: {time: "23:45"}, task: "Follow skill.", enabled: true}' \
+    > "$HC_WORKSPACE/jobs/alpha-run.json"
+  : > "$HC_WORKSPACE/.agents/agents/job-private.md"
+  cp "$HC_WORKSPACE/jobs/alpha-run.json" "$HC_JOBS/alpha-run.json"
+  run call job_list '{}'
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.[] | select(.name == "alpha-run") | .result' <<<"$output")" = "$HC_RESULTS/jobs/alpha-run.json" ]
+}

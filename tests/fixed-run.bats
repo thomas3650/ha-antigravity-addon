@@ -154,3 +154,69 @@ teardown() {
   run fixed_marked gamma-run
   [ "$status" -eq 1 ]
 }
+
+@test "a standard-agent repo job runs as job-private, writes to results/jobs/<name>.json, and emits events under <name>" {
+  fixed_run_setup
+  touch "$HC_WORKSPACE/.agents/agents/job-private.md"
+  rm "$HC_WORKSPACE/.agents/agents/alpha-run.md"
+  jq -nc '{agent: "job-private", run_by: "jobs", schedule: {time: "23:45"}, task: "Follow the skill.", enabled: true}' \
+    > "$HC_WORKSPACE/jobs/alpha-run.json"
+  cp "$HC_WORKSPACE/jobs/alpha-run.json" "$HC_JOBS/alpha-run.json"
+  STUB="$BATS_TEST_TMPDIR/stub-std"; mkdir -p "$STUB"
+  cat > "$STUB/agy" <<EOT
+#!/usr/bin/env bash
+env > "$STUB/env"
+cat > "$STUB/prompt"
+printf '%s' '{"verdict":"All clear","text":"No faults","notify":false}' > "$HC_JOB_RESULTS/alpha-run.json"
+EOT
+  chmod +x "$STUB/agy"
+  export HC_AGY_BIN="$STUB/agy"
+  unset SUPERVISOR_TOKEN
+  # Stale result from a previous run must be cleared before starting.
+  mkdir -p "$HC_JOB_RESULTS"
+  printf '%s' '{"verdict":"stale","text":"old","notify":false}' > "$HC_JOB_RESULTS/alpha-run.json"
+  handle_command '"run alpha-run"'
+  wait_runs
+  grep -qx 'HA_AGY_UNATTENDED=job-private' "$STUB/env"
+  grep -qx 'HA_AGY_JOB=alpha-run' "$STUB/env"
+  grep -qF "Your result file is $HC_JOB_RESULTS/alpha-run.json." "$STUB/prompt"
+  grep -qF 'The task:' "$STUB/prompt"
+  grep -qF 'Follow the skill.' "$STUB/prompt"
+  grep -qx 'outcome run ok alpha-run command' "$CALLS"
+  [ "$(state alpha-run .status)" = ok ]
+  [ "$(state alpha-run .finding)" = "All clear" ]
+  [ "$(state alpha-run .text)" = "No faults" ]
+}
+
+@test "publish_result reads an explicit file path and keys body and event on the job name" {
+  fixed_run_setup
+  unset SUPERVISOR_TOKEN
+  mkdir -p "$HC_JOB_RESULTS"
+  MARKER="$HC_STATE/run-alpha-run.started"; : > "$MARKER"; touch -t 202001010000 "$MARKER"
+  printf '%s' '{"verdict":"v2","text":"t2","notify":false}' > "$HC_JOB_RESULTS/alpha-run.json"
+  publish_result alpha-run "$MARKER" "$HC_JOB_RESULTS/alpha-run.json"
+  [ "$(jq -r .agent "$HC_STATE/fixed-alpha-run.body")" = alpha-run ]
+  [ "$(jq -r .verdict "$HC_STATE/fixed-alpha-run.body")" = v2 ]
+  [ "$(jq -r .count "$HC_STATE/fixed-alpha-run.body")" = 0 ]
+}
+
+@test "_job_forget removes a companion markdown report in results/jobs/<name>.md" {
+  fixed_run_setup
+  mkdir -p "$HC_JOB_RESULTS"
+  printf '# Report\n' > "$HC_JOB_RESULTS/alpha-run.md"
+  _job_forget alpha-run
+  [ ! -e "$HC_JOB_RESULTS/alpha-run.md" ]
+}
+
+@test "a missed standard-agent repo job emits outcome under the job name, not job-private" {
+  fixed_run_setup
+  touch "$HC_WORKSPACE/.agents/agents/job-private.md"
+  rm "$HC_WORKSPACE/.agents/agents/alpha-run.md"
+  jq -nc '{agent: "job-private", run_by: "jobs", schedule: {time: "06:30"}, task: "Follow the skill.", timeout: 900, enabled: true}' \
+    > "$HC_WORKSPACE/jobs/alpha-run.json"
+  cp "$HC_WORKSPACE/jobs/alpha-run.json" "$HC_JOBS/alpha-run.json"
+  # 07:05 is within [close, close + HC_JOB_TICK) after 06:30 + 900s + 900s = 07:00.
+  now="$(_job_epoch "$(date +%F)" 07:05)"
+  _jobs_tick_fixed alpha-run "$now" "$BATS_TEST_TMPDIR/copy.json"
+  grep -qx 'outcome run missed alpha-run jobs' "$CALLS"
+}
