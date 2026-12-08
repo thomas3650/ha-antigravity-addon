@@ -5,7 +5,7 @@
   "description": "Every field a job file may hold, with its type, range and pattern: one format for a chat's job and for a file from the repo (the working folder's jobs/<name>.json). job-chat.schema.json and job-repo.schema.json say which of these a file must, may and may not have, and which values. A schema cannot say, and the add-on's and the gate's checks keep: the file's name, a key written twice, `end` at most 28 days after `created` and not before it, at most 10 enabled jobs, that a file from the repo is changed by the chat only within the repo's fields in place, and that a result is newer than its run.",
   "$defs": {
     "agent": {
-      "description": "The agent that runs the job: a name. A chat's file may name only job-private, job-web or job-all (job-chat.schema.json); a file from the repo names its own agent.",
+      "description": "The agent that runs the job: a name. A chat's file may name only job-private, job-web or job-all (job-chat.schema.json); a file from the repo names its own agent or one of job-private, job-web or job-all (job-repo.schema.json).",
       "type": "string",
       "pattern": "^[a-z][a-z0-9-]{0,31}$"
     },

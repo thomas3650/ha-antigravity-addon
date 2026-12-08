@@ -421,7 +421,8 @@ repo_with() {
   fixed_place
   jq -c '.enabled = false | .schedule = {time: "22:30", days: ["sat"]}' "$HC_JOBS/alpha-run.json" > "$BATS_TEST_TMPDIR/x" \
     && mv "$BATS_TEST_TMPDIR/x" "$HC_JOBS/alpha-run.json"
-  # Repo migrates alpha-run from custom agent to job-private with a task.
+  # Repo migrates alpha-run from custom agent (deleted) to job-private with a task.
+  rm "$HC_WORKSPACE/.agents/agents/alpha-run.md"
   repo_with '.agent = "job-private" | .task = "Repo skill task."'
   fixed_place
   [ "$(jq -r '.agent' "$HC_JOBS/alpha-run.json")" = job-private ]

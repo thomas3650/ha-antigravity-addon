@@ -435,7 +435,7 @@ _job_forget() {
   local name="$1" dir="${HC_JOB_STATE:?}"
   job_name_ok "$name" || return 0
   rm -f -- "$dir/$name.json" "$dir/$name.pid" "$dir/$name.started" "$dir/$name.limit"
-  if [[ -n "${HC_JOB_RESULTS:-}" && -e "$HC_JOB_RESULTS/$name.md" ]]; then
+  if [[ -n "${HC_JOB_RESULTS:-}" && ( -e "$HC_JOB_RESULTS/$name.md" || -L "$HC_JOB_RESULTS/$name.md" ) ]]; then
     as_antigravity rm -f -- "$HC_JOB_RESULTS/$name.md" </dev/null >/dev/null 2>&1 || true
   fi
   _job_public "$name"

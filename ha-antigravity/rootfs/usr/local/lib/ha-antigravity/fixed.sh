@@ -56,15 +56,6 @@ fixed_list() {
   return 0
 }
 
-# _fixed_is_standard_agent <agent> - true for one of the three standard job
-# agents (job-private, job-web, job-all).
-_fixed_is_standard_agent() {
-  case "$1" in
-    job-private|job-web|job-all) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-
 # _fixed_normal <name> <file> - prints the file in its normal form, or fails
 # and prints one word: shape, agent, task or schedule. It is the file's own
 # check (job-repo.schema.json), for the placed file and the working folder's
@@ -322,7 +313,7 @@ fixed_for_agent() {
   local agent
   fixed_is "$1" || return 1
   agent="$(jq -r '.agent // empty' "$HC_WORKSPACE/jobs/$1.json" 2>/dev/null)"
-  [[ "$agent" == "$1" ]] || _fixed_is_standard_agent "$agent" || return 1
+  [[ "$agent" == "$1" ]] || _job_is_standard_agent "$agent" || return 1
   printf '%s\n' "$1"
 }
 

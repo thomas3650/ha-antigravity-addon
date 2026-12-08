@@ -167,7 +167,7 @@ teardown() {
 #!/usr/bin/env bash
 env > "$STUB/env"
 cat > "$STUB/prompt"
-printf '%s' '{"verdict":"Alt i orden","text":"Ingen fejl","notify":false}' > "$HC_JOB_RESULTS/alpha-run.json"
+printf '%s' '{"verdict":"All clear","text":"No faults","notify":false}' > "$HC_JOB_RESULTS/alpha-run.json"
 EOT
   chmod +x "$STUB/agy"
   export HC_AGY_BIN="$STUB/agy"
@@ -184,8 +184,8 @@ EOT
   grep -qF 'Follow the skill.' "$STUB/prompt"
   grep -qx 'outcome run ok alpha-run command' "$CALLS"
   [ "$(state alpha-run .status)" = ok ]
-  [ "$(state alpha-run .finding)" = "Alt i orden" ]
-  [ "$(state alpha-run .text)" = "Ingen fejl" ]
+  [ "$(state alpha-run .finding)" = "All clear" ]
+  [ "$(state alpha-run .text)" = "No faults" ]
 }
 
 @test "publish_result reads an explicit file path and keys body and event on the job name" {
