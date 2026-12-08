@@ -421,11 +421,23 @@ _job_public() {
   fi
 }
 
+# _job_is_standard_agent <agent> - true for one of the three standard job
+# agents (job-private, job-web, job-all).
+_job_is_standard_agent() {
+  case "$1" in
+    job-private|job-web|job-all) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 # _job_forget <name> - removes the job's state and tells Home Assistant.
 _job_forget() {
   local name="$1" dir="${HC_JOB_STATE:?}"
   job_name_ok "$name" || return 0
   rm -f -- "$dir/$name.json" "$dir/$name.pid" "$dir/$name.started" "$dir/$name.limit"
+  if [[ -n "${HC_JOB_RESULTS:-}" && -e "$HC_JOB_RESULTS/$name.md" ]]; then
+    as_antigravity rm -f -- "$HC_JOB_RESULTS/$name.md" </dev/null >/dev/null 2>&1 || true
+  fi
   _job_public "$name"
   jobs_on_change "$name"
 }
@@ -616,19 +628,32 @@ _job_result() {
 # for every job: "Today is <date>. Your result file is <path>. Do your run.",
 # then what the job's origin adds (_job_first_message_<origin>).
 job_first_message() {
-  "_job_first_message_$(_job_origin "$1")" "$2" "$(date +%F)"
+  local origin
+  origin="$(_job_origin "$1")"
+  if [[ "$origin" == repo ]]; then
+    _job_first_message_repo "$1" "$2" "$(date +%F)"
+  else
+    _job_first_message_chat "$2" "$(date +%F)"
+  fi
 }
 
-# _job_first_message_repo <job-json> <today> - a file from the repo's: its
-# result file is its agent's, and it goes on with a line for each of its
-# context lines, in its order (handover: today's handover file; jobs: the
-# Jobs line, when a chat's job has a result), and its task as "Extra task
-# from the owner:".
+# _job_first_message_repo <name> <job-json> <today> - a file from the repo's:
+# for a standard job-* agent its result file is in HC_JOB_RESULTS/<name>.json
+# and its task is introduced as "The task:" (matching a chat job); for a custom
+# agent its result file is HC_RESULTS/<agent>.json and its task is "Extra task
+# from the owner:". Context lines (handover, jobs) come in between.
 _job_first_message_repo() {
-  local job="$1" today="$2" line jobs
-  # shellcheck disable=SC2016  # jq's variables, not the shell's
-  jq -j --arg today "$today" --arg dir "$HC_RESULTS" \
-    '"Today is \($today). Your result file is \($dir)/\(.agent).json. Do your run."' <<<"$job"
+  local name="$1" job="$2" today="$3" agent line jobs
+  agent="$(jq -r '.agent // empty' <<<"$job")"
+  if _job_is_standard_agent "$agent"; then
+    # shellcheck disable=SC2016  # jq's variables, not the shell's
+    jq -j --arg today "$today" --arg dir "$HC_JOB_RESULTS" --arg name "$name" \
+      '"Today is \($today). Your result file is \($dir)/\($name).json. Do your run."' <<<"$job"
+  else
+    # shellcheck disable=SC2016  # jq's variables, not the shell's
+    jq -j --arg today "$today" --arg dir "$HC_RESULTS" \
+      '"Today is \($today). Your result file is \($dir)/\(.agent).json. Do your run."' <<<"$job"
+  fi
   while read -r line; do
     case "$line" in
       handover) printf "\nToday's handover file is %s/%s.md." "$HC_HANDOVER" "$today" ;;
@@ -636,7 +661,11 @@ _job_first_message_repo() {
     esac
   done < <(jq -r '(.context // [])[]' <<<"$job")
   # The task on standard output only, never on a command line.
-  jq -j 'if (.task | type) == "string" then "\nExtra task from the owner: \(.task)" else "" end' <<<"$job"
+  if _job_is_standard_agent "$agent"; then
+    jq -j 'if (.task | type) == "string" then "\n\nThe task:\n\n\(.task)" else "" end' <<<"$job"
+  else
+    jq -j 'if (.task | type) == "string" then "\nExtra task from the owner: \(.task)" else "" end' <<<"$job"
+  fi
   printf '\n'
 }
 
@@ -669,13 +698,12 @@ job_outcome_command() {
 # before the state that ends the run, so whatever sees the run ended sees
 # its request too.
 _job_after_request() {
-  local name="$1" outcome="$2" by="$3" job="$4" command agent dir="$HC_STATE/after"
+  local name="$1" outcome="$2" by="$3" job="$4" command dir="$HC_STATE/after"
   jq -e '(.after // []) | index("clear_chat")' <<<"$job" >/dev/null 2>&1 || return 1
   command="$(job_outcome_command "$name")"
-  agent="$(jq -r '.agent' <<<"$job")"
   # shellcheck disable=SC2016  # jq's variables, not the shell's
   if ( umask 077; mkdir -p "$dir" && chmod 700 "$dir" \
-         && jq -nc --arg c "$command" --arg o "$outcome" --arg a "$agent" --arg b "$by" \
+         && jq -nc --arg c "$command" --arg o "$outcome" --arg a "$name" --arg b "$by" \
               '{command: $c, outcome: $o, agent: $a, by: $b}' > "$dir/.$name.tmp" \
          && mv -f -- "$dir/.$name.tmp" "$dir/$name" ) 2>/dev/null; then
     log "jobs: $name: the chat is cleared next"
@@ -688,7 +716,7 @@ _job_after_request() {
 
 # _job_after_raise <name> <outcome> <by> <job-json> - raises the outcome.
 _job_after_raise() {
-  raise_outcome "$(job_outcome_command "$1")" "$2" "$(jq -r '.agent' <<<"$4")" "$3"
+  raise_outcome "$(job_outcome_command "$1")" "$2" "$1" "$3"
 }
 
 # jobs_after_run - carries out the requests the runner left (_job_after_request):
@@ -749,9 +777,15 @@ _job_prepare_repo() {
   turns="$(jq -r '.max_turns // empty' <<<"$2")"
   [[ "$turns" =~ ^[0-9]+$ ]] || turns="$(opt_number '.run_max_turns' 60)"
   mark=no
-  if declare -F fixed_marked >/dev/null && fixed_marked "$1"; then mark=yes; fi
   declare -F clean_handover >/dev/null && clean_handover
-  clear_result "$3"
+  if _job_is_standard_agent "$3"; then
+    mark=yes
+    as_antigravity mkdir -p -- "$HC_JOB_RESULTS" </dev/null >/dev/null 2>&1 || true
+    as_antigravity rm -f -- "$HC_JOB_RESULTS/$1.json" </dev/null >/dev/null 2>&1 || true
+  else
+    if declare -F fixed_marked >/dev/null && fixed_marked "$1"; then mark=yes; fi
+    clear_result "$3"
+  fi
 }
 
 # _job_prepare_chat <name> <job-json> <agent> - sets limit, turns and mark
@@ -773,15 +807,16 @@ _job_prepare_chat() {
 # since it started. Its result must be good: publish_result checks and
 # raises it, and keeps its body for _job_finish_repo.
 _job_judge_repo() {
-  local handover="$HC_HANDOVER/$5.md"
+  local handover="$HC_HANDOVER/$5.md" file="$HC_RESULTS/$1.json"
   if jq -e '(.context // []) | index("handover")' <<<"$2" >/dev/null 2>&1 \
      && ! [[ -s "$handover" && ! -L "$handover" && ! "$handover" -ot "$4" ]]; then
     log "jobs: $1: today's handover file was not written"
     status=failed; why=handover
     return 0
   fi
-  rm -f -- "$HC_STATE/fixed-$3.body"
-  if publish_result "$3" "$4"; then status=ok; else status=failed; why=result; fi
+  if _job_is_standard_agent "$3"; then file="$HC_JOB_RESULTS/$1.json"; fi
+  rm -f -- "$HC_STATE/fixed-$1.body"
+  if publish_result "$1" "$4" "$file"; then status=ok; else status=failed; why=result; fi
 }
 
 # _job_judge_chat <name> <job-json> <agent> <marker> <today> - sets status
@@ -821,7 +856,7 @@ _job_next_after() {
 # when there is none, the finding is empty rather than the last run's.
 # notify is not for a file from the repo.
 _job_finish_repo() {
-  local name="$1" job="$2" kept="$HC_STATE/fixed-$3.body" marker="$4" by="$5" status="$6" next requested=no
+  local name="$1" job="$2" kept="$HC_STATE/fixed-$1.body" marker="$4" by="$5" status="$6" next requested=no
   _job_after_request "$name" "$status" "$by" "$job" && requested=yes
   next="$(_job_next_after "$name" "$job")"
   if [[ "$status" == ok ]]; then
@@ -1075,7 +1110,7 @@ _jobs_tick_fixed() {
     # Remembered first, so the slot is raised once even if raising fails.
     _job_update "$name" '.missed = $s' --argjson s "$slot"
     log "jobs: $name did not start in its window"
-    raise_outcome "$(job_outcome_command "$name")" missed "$(jq -r '.agent' <<<"$job")" jobs
+    raise_outcome "$(job_outcome_command "$name")" missed "$name" jobs
   fi
 }
 

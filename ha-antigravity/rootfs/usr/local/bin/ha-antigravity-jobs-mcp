@@ -288,7 +288,8 @@ function jobList(args) {
     };
     if (typeof job.description === 'string') entry.description = job.description;
     else entry.task = typeof job.task === 'string' ? Array.from(job.task).slice(0, 200).join('') : null;
-    entry.result = repo
+    const isStandardAgent = job.agent === 'job-private' || job.agent === 'job-web' || job.agent === 'job-all';
+    entry.result = repo && !isStandardAgent
       ? (typeof job.agent === 'string' && NAME_RE.test(job.agent) ? path.join(RESULTS, `${job.agent}.json`) : null)
       : path.join(RESULTS, 'jobs', `${name}.json`);
     return entry;

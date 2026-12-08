@@ -97,8 +97,9 @@ antigravity_copy() {
   return 0
 }
 
-# publish_result <agent> <marker> - raises the agent's result file as the
-# event ha_antigravity_result. Returns 1, with one fixed reason in the log, when
+# publish_result <agent> <marker> [file] - raises the agent's result file as the
+# event ha_antigravity_result. When file is omitted, reads $HC_RESULTS/$1.json.
+# Returns 1, with one fixed reason in the log, when
 # the file is missing, older than the marker, cannot be read in time, is too
 # large or is not a result. Returns 0 when it was raised, and also when Home
 # Assistant could not be told: the file was good.
@@ -111,7 +112,7 @@ antigravity_copy() {
 # pipe costs a few seconds. Both waits are in the background, so a stop
 # signal is handled at once.
 publish_result() {
-  local agent="$1" marker="$2" file="$HC_RESULTS/$1.json"
+  local agent="$1" marker="$2" file="${3:-$HC_RESULTS/$1.json}"
   # The copies are the agent's own, so two runs that end together do not meet.
   local copy="$HC_STATE/result-$1.in" body="$HC_STATE/result-$1.body" rc=0
   local err="$HC_STATE/result-$1.err"
