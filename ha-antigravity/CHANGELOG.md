@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.1](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.3.0...v0.3.1) (2026-12-20)
+
+
+### Bug Fixes
+
+* Antigravity CLI 1.6.1 and this week's base images ([#20](https://github.com/thomas3650/ha-antigravity-addon/issues/20)) ([11c72ad](https://github.com/thomas3650/ha-antigravity-addon/commit/11c72ad650822253b3d0b771a7d3b16345787f22))
+
 ## [0.3.0](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.2.6...v0.3.0) (2026-12-08)
 
 
