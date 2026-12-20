@@ -54,7 +54,7 @@ Send a JSON string (or object) to the add-on's standard input:
 - `"ping"` — reports `outcome: ping=ok`.
 - `"sync"` — waits for running jobs, pulls `repo_url` (sparse checkout of `repo_path` plus `sync-includes.json`), installs root-owned managed settings from `.agents/managed-settings.json`, updates fixed repo jobs, and restarts or clears the chat session.
 - `"restart-chat"` — restarts the tmux chat session.
-- `"clear-chat"` — sends `/clear` to the running chat session, waits up to 15s for `HA_AGY_SESSION_MARK` confirmation from `.agents/hooks.json` `SessionStart`, and falls back to a fresh restart if unconfirmed.
+- `"clear-chat"` — sends `/clear` followed by the opening prompt to the running chat session, waits up to 15s for `HA_AGY_SESSION_MARK` confirmation from `.agents/hooks.json` `SessionStart`, and falls back to a fresh restart if unconfirmed.
 - `"morning"` — runs the fixed job named by `morning_job`.
 - `"run <agent>"` — runs `.agents/agents/<agent>/agent.md` (or `<agent>.md`) unattended via `agy` stream-json stdin with `HA_AGY_UNATTENDED=<agent>` and `HA_AGY_MAX_TURNS`, validates `/data/results/<agent>.json`, and raises `ha_antigravity_result` + `ha_antigravity_outcome`.
 - `"jobs tick"` — evaluates scheduled chat jobs and fixed repo jobs (`run_by: jobs`), publishes MQTT discovery/state under `ha_antigravity/jobs`, and starts due jobs.

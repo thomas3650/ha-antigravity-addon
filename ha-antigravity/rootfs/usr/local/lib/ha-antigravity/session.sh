@@ -171,13 +171,26 @@ clear_chat() {
     restart_chat "$prompt" fresh
     return
   fi
+  declare -F clean_handover >/dev/null && clean_handover
   as_antigravity rm -f "$HC_SESSION_MARK" 2>/dev/null || true
   since="$(date +%s)"
   _chat_keys Escape
   sleep 0.5
   _chat_keys C-u
   _chat_keys -l /clear
+  sleep 0.5
   _chat_keys Enter
+  sleep 1
+  # Antigravity CLI fires SessionStart lazily on the first prompt of the new
+  # conversation rather than on /clear itself, so send the opening prompt first
+  # and confirm via the session mark afterwards.
+  local opening="${prompt:-$HC_CHAT_OPENING}"
+  if [[ -n "$opening" ]]; then
+    as_antigravity tmux -L "$HC_TMUX_SOCKET" set-buffer -b hc-opening -- "$opening"
+    as_antigravity tmux -L "$HC_TMUX_SOCKET" paste-buffer -p -d -b hc-opening -t "$HC_TMUX_SESSION"
+    sleep 0.5
+    _chat_keys Enter
+  fi
   until _clear_seen "$since"; do
     (( waited >= HC_CLEAR_WAIT )) && break
     sleep 1
@@ -187,14 +200,6 @@ clear_chat() {
     log "chat: the clear was not confirmed; restarting"
     restart_chat "$prompt" fresh
     return
-  fi
-  declare -F clean_handover >/dev/null && clean_handover
-  [[ -n "$prompt" ]] || prompt="$HC_CHAT_OPENING"
-  if [[ -n "$prompt" ]]; then
-    as_antigravity tmux -L "$HC_TMUX_SOCKET" set-buffer -b hc-opening -- "$prompt"
-    as_antigravity tmux -L "$HC_TMUX_SOCKET" paste-buffer -p -d -b hc-opening -t "$HC_TMUX_SESSION"
-    sleep 0.5
-    _chat_keys Enter
   fi
   log "chat: a new conversation"
 }

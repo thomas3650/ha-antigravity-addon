@@ -178,30 +178,39 @@ load helpers
   [ "$status" -eq 0 ]
 }
 
-@test "clear_chat sends /clear and confirms via session mark, or restarts when unconfirmed" {
+@test "clear_chat sends /clear and opening prompt before confirming via session mark, or restarts when unconfirmed" {
   load_lib options env retention session
-  mkdir -p "$HC_WORKSPACE/.agents" "$(dirname "$HC_SESSION_MARK")"
+  mkdir -p "$HC_WORKSPACE/.agents" "$(dirname "$HC_SESSION_MARK")" "$HC_HANDOVER"
   printf '{"h":{"SessionStart":[{"type":"command","command":"./hooks/session-start"}]}}\n' > "$HC_WORKSPACE/.agents/hooks.json"
   chat_alive() { return 0; }
   _pane_runs_agy() { return 0; }
+  restart_chat() { echo "UNEXPECTED RESTART"; return 99; }
+  # Antigravity CLI fires SessionStart only when the first prompt after /clear
+  # is sent, not on /clear itself. Also verify clean_handover already ran.
+  touch "$HC_HANDOVER/AGENTS.md"
   as_antigravity() {
     printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/keys"
-    if [[ "$*" == *"/clear"* ]]; then
+    if [[ "$*" == *"paste-buffer"* ]]; then
+      [ ! -e "$HC_HANDOVER/AGENTS.md" ]
       printf 'clear %s\n' "$(date +%s)" > "$HC_SESSION_MARK"
     fi
   }
   run clear_chat "Good morning"
   [ "$status" -eq 0 ]
+  [[ "$output" == *"a new conversation"* ]]
   grep -q -- "-l /clear" "$BATS_TEST_TMPDIR/keys"
   grep -q -- "set-buffer -b hc-opening -- Good morning" "$BATS_TEST_TMPDIR/keys"
+  [ "$(grep -n -- '-l /clear' "$BATS_TEST_TMPDIR/keys" | head -n1 | cut -d: -f1)" -lt \
+    "$(grep -n -- 'paste-buffer' "$BATS_TEST_TMPDIR/keys" | head -n1 | cut -d: -f1)" ]
 
   # A clear without a prompt opens the new conversation with the fixed opening.
   rm -f "$HC_SESSION_MARK"; : > "$BATS_TEST_TMPDIR/keys"
   run clear_chat
   [ "$status" -eq 0 ]
+  [[ "$output" == *"a new conversation"* ]]
   grep -q -- "set-buffer -b hc-opening -- $HC_CHAT_OPENING" "$BATS_TEST_TMPDIR/keys"
 
-  # Unconfirmed clear falls back to restart_chat
+  # Unconfirmed clear falls back to restart_chat with the original prompt.
   rm -f "$HC_SESSION_MARK"
   HC_CLEAR_WAIT=0
   as_antigravity() { printf '%s\n' "$*" >> "$BATS_TEST_TMPDIR/keys2"; return 0; }
