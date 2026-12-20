@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.2](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.3.1...v0.3.2) (2026-12-20)
+
+
+### Bug Fixes
+
+* send opening prompt before confirming /clear via SessionStart ([#22](https://github.com/thomas3650/ha-antigravity-addon/issues/22)) ([a0c4f79](https://github.com/thomas3650/ha-antigravity-addon/commit/a0c4f796a19c75416ca1eb99bfe4ca6fd7e95c34))
+
 ## [0.3.1](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.3.0...v0.3.1) (2026-12-20)
 
 
