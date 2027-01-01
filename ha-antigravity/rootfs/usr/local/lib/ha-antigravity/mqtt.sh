@@ -91,6 +91,12 @@ mqtt_config() {
             then "-h \(.host)\n-p \(.port)\n-u \(.username)\n-P \(.password)"
             else error("broker") end
   ' <<<"$answer" 2>/dev/null)" || return 1
+  # The same answer again changes nothing. A new one stops the listener,
+  # whose client would keep trying the old address; jobs_can_run starts it.
+  if mqtt_known; then
+    [[ "$(cat "$dir/mosquitto_pub")" != "$lines" ]] || return 0
+    mqtt_listen_stop
+  fi
   mkdir -p "$dir"
   chmod 700 "$dir"
   ( umask 077
@@ -101,9 +107,15 @@ mqtt_config() {
   log "mqtt: the broker is known"
 }
 
-# jobs_tick_begin - a new tick tries the broker afresh.
+# jobs_tick_begin - a new tick tries the broker afresh. After a failed
+# publish, by any process, the Supervisor is asked for the broker again: its
+# login or address may have changed since the start, and the old one would
+# then fail for ever. Without an answer the old one is kept.
 jobs_tick_begin() {
   HC_MQTT_FAILED=0
+  if [[ -e "$HC_STATE/mqtt-failed" ]] && mqtt_known; then
+    mqtt_config || true
+  fi
 }
 
 # jobs_can_run - true when Home Assistant can see the jobs: a broker is
@@ -122,6 +134,10 @@ jobs_can_run() {
       fi
       return 1
     fi
+    mqtt_republish_all
+  elif [[ -e "$HC_STATE/mqtt-failed" ]] && (( HC_MQTT_FAILED == 0 )); then
+    # What could not be published meanwhile, such as how a run ended, is
+    # published now: a state that does not change is not published again.
     mqtt_republish_all
   else
     _mqtt_locked _mqtt_remove_gone || true
@@ -146,10 +162,14 @@ _mqtt_id() {
 # retained; without a file, an empty retained message, which removes it.
 # Fails, with HC_MQTT_FAILED set, when the broker did not take it in time;
 # after that every send of the tick fails at once, so a broker that hangs
-# costs a tick one time limit.
+# costs a tick one time limit. The file mqtt-failed tells the next tick, as
+# the variable does not leave a runner's or the listener's process.
 _mqtt_send() {
   local rc=0
-  (( HC_MQTT_FAILED == 0 )) || return 1
+  if (( HC_MQTT_FAILED )); then
+    : > "$HC_STATE/mqtt-failed"
+    return 1
+  fi
   if [[ -n "${2:-}" ]]; then
     _mqtt_client pub -q 1 -r -t "$1" -s < "$2" >/dev/null 2>&1 || rc=$?
   else
@@ -157,6 +177,7 @@ _mqtt_send() {
   fi
   if (( rc != 0 )); then
     HC_MQTT_FAILED=1
+    : > "$HC_STATE/mqtt-failed"
     log "mqtt: could not publish to the broker"
     return 1
   fi
@@ -200,7 +221,8 @@ _mqtt_calls() {
 mqtt_publish_job() {
   job_name_ok "$1" || return 0
   mqtt_known || return 0
-  _mqtt_locked _mqtt_publish_job "$1"
+  # Also when it never came to a send, such as when the lock was not free.
+  _mqtt_locked _mqtt_publish_job "$1" || { : > "$HC_STATE/mqtt-failed"; return 1; }
 }
 
 # _mqtt_publish_job <name> - the same, under the lock, with files of this
@@ -313,15 +335,25 @@ _mqtt_remove_gone() {
   done < <(cat "$HC_JOB_STATE/published" 2>/dev/null)
 }
 
-# mqtt_republish_all - at start: the jobs that were published and have no
-# file now are removed, and the job files a tick reads are published.
+# mqtt_republish_all - at start, and when the broker may be back after a
+# failed publish: the jobs that were published and have no file now are
+# removed, and the job files a tick reads are published, the repo's too.
 mqtt_republish_all() {
   local name
   mqtt_known || return 0
+  # Before the sends: one that fails, here or in a runner, makes it again.
+  rm -f -- "$HC_STATE/mqtt-failed"
   _mqtt_locked _mqtt_remove_gone || true
   while read -r name; do
     mqtt_publish_job "$name" || true
-  done < <(_jobs_order "$(date +%F)")
+    # The broker is down: the next tick tries them all again.
+    (( HC_MQTT_FAILED == 0 )) || break
+  done < <(_jobs_order "$(date +%F)"
+           # The files from the repo, which that order leaves out.
+           declare -F fixed_list >/dev/null || exit 0
+           while read -r name; do
+             [[ -e "$HC_JOBS/$name.json" ]] && printf '%s\n' "$name"
+           done < <(fixed_list))
 }
 
 # _mqtt_notify <name> - raises ha_antigravity_job_notify with the job and its
