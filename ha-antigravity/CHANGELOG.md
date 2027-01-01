@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.3](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.3.2...v0.3.3) (2027-01-01)
+
+
+### Bug Fixes
+
+* ask for the MQTT broker again when a publish fails ([#26](https://github.com/thomas3650/ha-antigravity-addon/issues/26)) ([5f1f619](https://github.com/thomas3650/ha-antigravity-addon/commit/5f1f619a7635f7213c316266beab8ca544a9c8de))
+
 ## [0.3.2](https://github.com/thomas3650/ha-antigravity-addon/compare/v0.3.1...v0.3.2) (2026-12-20)
 
 
