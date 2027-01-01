@@ -12,7 +12,8 @@ stub_mqtt() {
   SENT="$BATS_TEST_TMPDIR/sent"; mkdir -p "$SENT"
   BROKER='{"result":"ok","data":{"host":"core-mosquitto","port":1883,"ssl":false,"username":"addons","password":"s3cret-pw","protocol":"3.1.1"}}'
   # A program, not a function: it runs under the time limit. It fails
-  # while the file MQTT_DOWN exists, and takes MQTT_DELAY seconds.
+  # while the file MQTT_DOWN exists, or when MQTT_LOGIN is set and is not
+  # the password it was given, and takes MQTT_DELAY seconds.
   export PUB MQTT_DOWN="$BATS_TEST_TMPDIR/mqtt-down" MQTT_DELAY=0
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat > "$BATS_TEST_TMPDIR/bin/mosquitto_pub" <<'EOT'
@@ -22,6 +23,7 @@ for a in "$@"; do [[ "$prev" == -t ]] && topic="$a"; prev="$a"; done
 if [[ " $* " == *" -n "* ]]; then payload=""; else payload="$(cat)"; fi
 sleep "${MQTT_DELAY:-0}"
 [[ -e "$MQTT_DOWN" ]] && exit 5
+[[ -z "${MQTT_LOGIN:-}" ]] || grep -qxF -- "-P $MQTT_LOGIN" "$XDG_CONFIG_HOME/mosquitto_pub" || exit 5
 printf '%s\t%s\t%s\t%s\n' "$*" "${XDG_CONFIG_HOME:-}" "${#payload}" "$topic" >> "$PUB/all"
 printf '%s' "$payload" > "$PUB/$(tr '/' '_' <<<"$topic")"
 EOT
@@ -502,6 +504,81 @@ notifies() { grep -c ha_antigravity_job_notify "$SENT/args" 2>/dev/null || true;
   jobs_tick
   [ -e "$HC_JOB_STATE/price.pid" ]
   jobs_wait_idle
+}
+
+@test "a broker whose login changed is asked for again, and what was missed is published" {
+  load_mqtt
+  fixed_job morning-briefing
+  mqtt_config
+  jobs_tick
+  export MQTT_LOGIN=new-pw
+  # A run that ends in a process of its own, whose variables are lost.
+  ( _job_update morning-briefing '.status = "ok" | .last_run = 1766298600' )
+  [ "$(msg ha_antigravity/jobs/morning-briefing/state | jq -r .last_run)" = null ]
+  # Without an answer the old login is kept, and the next tick asks again.
+  good="$BROKER"; BROKER=""
+  jobs_tick
+  grep -qx -- "-P s3cret-pw" "$HC_MQTT_DIR/mosquitto_pub"
+  BROKER="${good/s3cret-pw/new-pw}"
+  jobs_tick
+  [ "$(msg ha_antigravity/jobs/morning-briefing/state | jq -r .last_run)" = "2025-12-21T06:30:00Z" ]
+  # Once it is published, the broker is not asked for again.
+  : > "$SENT/args"; : > "$PUB/all"
+  jobs_tick
+  run grep "/services/mqtt" "$SENT/args"
+  [ "$status" -eq 1 ]
+  [ ! -s "$PUB/all" ]
+}
+
+@test "what a broker that was away missed is published when it is back" {
+  load_mqtt
+  fixed_job morning-briefing
+  mqtt_config
+  jobs_tick
+  touch "$MQTT_DOWN"
+  ( _job_update morning-briefing '.status = "ok" | .last_run = 1766298600' )
+  rm "$MQTT_DOWN"
+  jobs_tick
+  [ "$(msg ha_antigravity/jobs/morning-briefing/state | jq -r .last_run)" = "2025-12-21T06:30:00Z" ]
+}
+
+@test "a publish that never came to a send is tried again at the next tick" {
+  load_mqtt
+  mqtt_config
+  _mqtt_locked() { return 1; }
+  run mqtt_publish_job price
+  [ "$status" -eq 1 ]
+  [ -e "$HC_STATE/mqtt-failed" ]
+}
+
+@test "while the broker is down a tick tries one job, not them all" {
+  load_mqtt
+  fixed_job morning-briefing
+  job_file price '.enabled = false'; job_file kettle '.enabled = false'
+  mqtt_config
+  jobs_tick
+  touch "$MQTT_DOWN" "$HC_STATE/mqtt-failed"
+  _mqtt_publish_job() { echo "$1" >> "$BATS_TEST_TMPDIR/tried"; _mqtt_send t; }
+  jobs_tick
+  [ "$(wc -l < "$BATS_TEST_TMPDIR/tried")" -eq 1 ]
+  rm "$MQTT_DOWN"; : > "$BATS_TEST_TMPDIR/tried"
+  jobs_tick
+  [ "$(sort "$BATS_TEST_TMPDIR/tried" | tr '\n' ' ')" = "kettle morning-briefing price " ]
+}
+
+@test "a new broker address restarts the listener, and the same answer does not" {
+  load_mqtt
+  mosquitto_sub() { sleep 30; }
+  mqtt_config
+  mqtt_listen_start
+  pid="$(cat "$HC_STATE/mqtt-listen.pid")"
+  mqtt_config
+  [ "$(cat "$HC_STATE/mqtt-listen.pid")" = "$pid" ]
+  BROKER="${BROKER/core-mosquitto/new-broker}"
+  mqtt_config
+  [ ! -e "$HC_STATE/mqtt-listen.pid" ]
+  jobs_can_run
+  [ "$(cat "$HC_STATE/mqtt-listen.pid")" != "$pid" ]
 }
 
 @test "at start a listener PID file left from before is removed, and a new listener starts" {
